@@ -1,0 +1,17 @@
+{
+  "name": "grid808",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "High-performance mobile-first Web Audio drum machine with lookahead scheduling, swing, and drag-to-paint step sequencing",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4808",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4808",
+    "test": "node -e \"import('esbuild').then(e => e.build({entryPoints:['tests/sequencer.test.ts'],bundle:true,platform:'node',format:'esm',outfile:'dist-test/sequencer.test.mjs'}))\" && node --test dist-test/sequencer.test.mjs && rm -rf dist-test"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vite": "^6.2.0"
+  }
+}
