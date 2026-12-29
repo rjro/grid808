@@ -181,6 +181,14 @@ export class DrumAudioEngine {
   }
 
   public previewTrack(trackIndex: number, velocity: StepVelocity = 2): void {
+    this.triggerTrackGain(trackIndex, VELOCITY_GAIN[velocity]);
+  }
+
+  /**
+   * Triggers a drum voice immediately with continuous normalized gain (0.1..1.25)
+   * for expressive multi-touch drum pads and note repeat.
+   */
+  public triggerTrackGain(trackIndex: number, velocityGain: number): void {
     const ctx = this.ensureContext();
     if (!this.masterGain || !this.buffers) return;
 
@@ -189,17 +197,32 @@ export class DrumAudioEngine {
     const params = snap.trackParams[trackIndex];
     if (!meta || !params) return;
 
+    const clamped = Math.max(0.1, Math.min(1.25, velocityGain));
     triggerDrumVoice(meta.id, {
       ctx,
       dest: this.masterGain,
       buffers: this.buffers,
       kit: snap.kit,
-      time: ctx.currentTime + 0.004,
-      velocity: VELOCITY_GAIN[velocity],
+      time: ctx.currentTime + 0.002,
+      velocity: clamped,
       params,
       chokeOpenHat: (t) => this.chokeOpenHat(t),
       registerOpenHat: (g, stopT) => this.registerOpenHat(g, stopT),
     });
+  }
+
+  /**
+   * Returns the nearest 16th-note step index to the current audio clock time
+   * for tight live overdub recording from the multi-touch drum pads.
+   */
+  public getNearestStep(bpm: number, stepsCount: 16 | 32): number {
+    if (!this.ctx || !this.isPlaying) return 0;
+    const sixteenth = getSixteenthDuration(bpm);
+    const now = this.ctx.currentTime;
+    // nextStep is scheduled at nextStepTime; work backwards to find the closest step to `now`
+    const stepsAhead = (this.nextStepTime - now) / sixteenth;
+    const rawStep = Math.round(this.nextStep - stepsAhead);
+    return ((rawStep % stepsCount) + stepsCount) % stepsCount;
   }
 
   /**

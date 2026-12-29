@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { computeStepSwingDelay, getSixteenthDuration } from '../src/audio/engine';
 import { PRESET_PATTERNS, decodePatternRow, presetToGrid } from '../src/data/patterns';
 import { TRACKS } from '../src/audio/types';
+import { computePadVelocity, rollIntervalMs } from '../src/ui/pads';
 
 test('swing delay math matches straight, triplet (50%), and heavy (75%) timing', () => {
   const bpm = 120;
@@ -64,4 +65,25 @@ test('all 12 preprogrammed presets compile cleanly to 8x32 grids with valid BPM 
     }
     assert.ok(totalHits >= 8, `Preset ${preset.id} should have musical hits`);
   }
+});
+
+test('multi-touch drum pad velocity mapping and BPM-synced note repeat intervals', () => {
+  // Top of pad = accent, middle = normal hit, bottom = soft/ghost
+  const top = computePadVelocity(0.05);
+  assert.equal(top.stepVel, 3);
+  assert.ok(top.gain > 1.1);
+
+  const mid = computePadVelocity(0.5);
+  assert.equal(mid.stepVel, 2);
+  assert.ok(mid.gain >= 0.85 && mid.gain <= 0.95);
+
+  const bottom = computePadVelocity(0.95);
+  assert.equal(bottom.stepVel, 1);
+  assert.ok(bottom.gain < 0.7);
+
+  // At 120 BPM: 1/4 = 500ms -> 1/8 = 250ms, 1/16 = 125ms, 1/32 = 62.5ms
+  assert.equal(rollIntervalMs(120, 'off'), 0);
+  assert.equal(rollIntervalMs(120, '8'), 250);
+  assert.equal(rollIntervalMs(120, '16'), 125);
+  assert.equal(rollIntervalMs(120, '32'), 62.5);
 });

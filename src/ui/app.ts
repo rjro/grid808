@@ -2,6 +2,7 @@ import { DrumAudioEngine } from '../audio/engine';
 import { KITS, KitId, StepVelocity, TRACKS } from '../audio/types';
 import { PRESET_PATTERNS } from '../data/patterns';
 import { BrushMode, brushToVelocity, SequencerStore } from '../data/store';
+import { DrumPadSection } from './pads';
 
 function swingFeelLabel(swing: number): string {
   if (swing <= 2) return 'Straight';
@@ -30,7 +31,11 @@ export class DrumMachineApp {
   private mixToggleBtn!: HTMLButtonElement;
   private mixerPanel!: HTMLElement;
   private gridCard!: HTMLElement;
+  private toolbarEl!: HTMLElement;
+  private padSectionEl!: HTMLElement;
+  private padSection!: DrumPadSection;
   private stepGridEl!: HTMLElement;
+  private lastRecUndoAt = 0;
   private barSwitchGroup!: HTMLElement;
   private zoomBtn!: HTMLButtonElement;
 
@@ -146,7 +151,9 @@ export class DrumMachineApp {
           </div>
         </section>
 
-        <section class="toolbar" aria-label="Pattern Editing Tools">
+        <section class="pad-section" id="padSection" aria-label="Multi-Touch Drum Pads"></section>
+
+        <section class="toolbar" id="toolbar" aria-label="Pattern Editing Tools">
           <div class="toolbar-left">
             <div class="seg-group" id="brushGroup" role="radiogroup" aria-label="Paint Velocity">
               <button type="button" class="brush-btn" data-brush="ghost">
@@ -208,10 +215,10 @@ export class DrumMachineApp {
         </section>
 
         <footer class="footer-bar">
-          <span>Zero-latency Web Audio synth · Sample-accurate lookahead clock</span>
+          <span>Zero-latency Web Audio synth · Multi-touch MPC pads · Lookahead clock</span>
           <span class="desktop-only">
             <span class="kbd">Space</span> Play &nbsp;
-            <span class="kbd">1–8</span> Trigger &nbsp;
+            <span class="kbd">Q–R / A–F</span> or <span class="kbd">1–8</span> Pads &nbsp;
             <span class="kbd">⌘Z</span> Undo
           </span>
         </footer>
@@ -231,10 +238,31 @@ export class DrumMachineApp {
     this.undoBtn = this.root.querySelector('#undoBtn')!;
     this.mixToggleBtn = this.root.querySelector('#mixToggleBtn')!;
     this.mixerPanel = this.root.querySelector('#mixerPanel')!;
+    this.toolbarEl = this.root.querySelector('#toolbar')!;
+    this.padSectionEl = this.root.querySelector('#padSection')!;
     this.gridCard = this.root.querySelector('#gridCard')!;
     this.stepGridEl = this.root.querySelector('#stepGrid')!;
     this.barSwitchGroup = this.root.querySelector('#barGroup')!;
     this.zoomBtn = this.root.querySelector('#zoomBtn')!;
+
+    this.padSection = new DrumPadSection(this.padSectionEl, {
+      getBpm: () => this.store.state.bpm,
+      onTrigger: (trackIdx, velocityGain, stepVel) => {
+        this.engine.triggerTrackGain(trackIdx, velocityGain);
+        this.flashTrackPad(trackIdx);
+        this.maybeOverdubHit(trackIdx, stepVel);
+      },
+      onRecToggle: (armed) => {
+        if (armed && !this.engine.getPlaying()) {
+          this.engine.start();
+          this.updatePlayButton(true);
+        }
+      },
+      onExpandToggle: (expanded) => {
+        this.toolbarEl.classList.toggle('is-hidden-for-pads', expanded);
+        this.gridCard.classList.toggle('is-hidden-for-pads', expanded);
+      },
+    });
 
     this.buildStepGridDOM();
     this.buildMixerDOM();
@@ -580,7 +608,22 @@ export class DrumMachineApp {
         e.preventDefault();
         this.store.undo();
       } else if (e.key >= '1' && e.key <= '8') {
-        this.triggerPadPreview(Number(e.key) - 1);
+        if (!e.repeat) this.padSection.triggerFromKeyboard(Number(e.key) - 1);
+      } else {
+        const keyMap: Record<string, number> = {
+          q: 0,
+          w: 1,
+          e: 2,
+          r: 3,
+          a: 4,
+          s: 5,
+          d: 6,
+          f: 7,
+        };
+        const mapped = keyMap[e.key.toLowerCase()];
+        if (mapped !== undefined && !e.repeat) {
+          this.padSection.triggerFromKeyboard(mapped);
+        }
       }
     });
   }
@@ -687,6 +730,30 @@ export class DrumMachineApp {
   private triggerPadPreview(tIdx: number): void {
     this.engine.previewTrack(tIdx, 3);
     this.flashTrackPad(tIdx);
+    this.padSection.flashPad(tIdx, 0.5, 0.25);
+  }
+
+  private maybeOverdubHit(tIdx: number, vel: StepVelocity): void {
+    if (!this.padSection.isRecArmed() || !this.engine.getPlaying()) return;
+    const now = performance.now();
+    if (now - this.lastRecUndoAt > 1200) {
+      this.store.pushUndo();
+      this.lastRecUndoAt = now;
+    }
+    const step = this.engine.getNearestStep(
+      this.store.state.bpm,
+      this.store.state.stepsCount
+    );
+    const changed = this.store.setCell(tIdx, step, vel);
+    if (!changed) return;
+
+    const barOffset = this.store.state.activeBar * 16;
+    const col = step - barOffset;
+    if (col >= 0 && col < 16) {
+      const cellEl = this.cellMatrix[tIdx]?.[col];
+      if (cellEl) cellEl.dataset.vel = String(vel);
+    }
+    this.syncPresetAndUndo();
   }
 
   private flashTrackPad(tIdx: number): void {
